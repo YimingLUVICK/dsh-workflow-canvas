@@ -7,6 +7,8 @@
 
 English | [中文](README.zh.md) | [Mechanism & Architecture](docs/MECHANISM.md)
 
+**Original author: [Wasabi2575](https://github.com/Wasabi2575).** This repository is YimingLUVICK's modified version of [Wasabi2575/dsh-workflow-canvas](https://github.com/Wasabi2575/dsh-workflow-canvas). It adds support for selecting installed DeepSeek Harness Agent Presets on subagent cards. The original copyright notice is in [LICENSE](LICENSE).
+
 Turn multi-agent orchestration in DSH into a visual node graph: each card is an AI role, each wire defines who feeds whom, and pressing **● ON** lets you run the whole pipeline straight from chat.
 
 - **Real parallelism**: Independent nodes run concurrently (default 4, configurable 1–8 under `⋯`), and newly unblocked downstream nodes start the instant their inputs finish.
@@ -23,7 +25,7 @@ Requires DeepSeek Harness **0.2.2** or newer (`engines.dsh: ">=0.2.2-rc.1 <0.3.0
 
 - **From the plugin market** — open **Plugins → Discover**, search *"workflow canvas"*, and install ([catalog PR #17180](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/17180)).
 - **From npm** — install `dsh-workflow-canvas` from the **Plugins** panel or via `plugin_manager` / `dsh` CLI (`install_bundle`).
-- **From source** — clone this repo and install it via **Plugins → Add plugin** pointing at the local folder.
+- **From source** — clone this repository and use **Plugins → Add plugin** to install the modified version. The plugin market and npm links above install the upstream release.
 
 Once enabled, open the **`Workflow`** tab in the right sidebar.
 

@@ -7,6 +7,8 @@
 
 中文 | [English](README.md) | [工作机制与架构原理](docs/MECHANISM.zh.md)
 
+**原作者为 [Wasabi2575](https://github.com/Wasabi2575)。** 本仓库是 YimingLUVICK 基于 [Wasabi2575/dsh-workflow-canvas](https://github.com/Wasabi2575/dsh-workflow-canvas) 的修改版，增加了在子代理卡片上选择已安装的 DeepSeek Harness Agent Preset 的功能。原版权声明见 [LICENSE](LICENSE)。
+
 把 DSH 的多智能体协作画成一张直观的流程图：每个卡片是一名负责具体工作的 AI，连线决定「谁先做、结果交给谁」，点一下启用就能在聊天里直接开跑。
 
 - **真并行**：互相不依赖的卡片会自动同时开工（默认 4 路并发，可在 `⋯` 菜单按需调节 1–8 路），跑完一个立刻推进下游，不用干等。
@@ -23,7 +25,7 @@
 
 - **从插件市场安装** —— 打开 **插件 → 发现（Discover）**，搜索 *"workflow canvas"* 安装（目录 PR：[#17180](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/17180)）。
 - **从 npm 安装** —— 在 **插件** 面板，或用 `plugin_manager` / `dsh` CLI 的 `install_bundle` 安装 `dsh-workflow-canvas`。
-- **从源码安装** —— 克隆仓库后，通过 **插件 → 添加插件（Add plugin）** 指向本地目录即可。
+- **从源码安装** —— 克隆本仓库后，通过 **插件 → 添加插件（Add plugin）** 指向本地目录，即可安装此修改版。上面的插件市场和 npm 入口安装的是上游发布版。
 
 启用插件后，右侧边栏会出现 **`Workflow`** 标签页。
 
