@@ -74,7 +74,7 @@
             provider: n.provider || '',
             model: n.model || '',
             reasoning: n.reasoning || '',
-            preset: kind === 'condition' ? 'minimal' : (n.preset === 'minimal' ? 'minimal' : 'standard'),
+            preset: kind === 'condition' ? 'minimal' : (typeof n.preset === 'string' && n.preset.trim() || 'standard'),
             keepSession: kind === 'condition' ? false : Boolean(n.keepSession),
             memoryChildId: kind === 'condition' ? '' : (n.memoryChildId || ''),
             // A structured link is the only thing that decides this: no separate switch.

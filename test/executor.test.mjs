@@ -1,9 +1,91 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnNode } from '../lib/spawn.js';
 import { mkdtempSync, readFileSync, readdirSync, writeFileSync, utimesSync, existsSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { apply, orderNodes, upstreamOf, downstreamLabels, parsePayload, clipUpstreamOutput, briefFor, normalizeMaxIterations, extractJsonObjects, parseStrictJsonObject, parseStrictConditionJson, parseConditionDecision, clipSafeSlice, withoutEntry, analyzeCanvasWarnings, normalizeCanvas, applyPatch, inspectPlan, syncPresetsCatalog, handleCanvasPreset, sessionIdFromContext, buildActiveCanvasContext, isPermissionFailure, isTransientFailure, safeSessionFileBase, writeFileAtomic, pruneMapLRU, touchMapLRU, cleanupStaleCanvasFiles, buildRunSummarySnapshot, abortSessionRun, abortSessionNode, loopMemberIds, validateLoopEdges, executePlan } from '../index.js';
+
+test('native Agent Presets validate before activation and guard memory and session links', async () => {
+  const calls = [];
+  const sessions = new Map();
+  const scope = {
+    agentPresets: {
+      async resolve(id) {
+        if (id === 'missing') throw new Error('unknown preset');
+        return id === 'broken' ? { id, broken: 'plugin load failed' } : { id };
+      },
+      presetForSession(session) { return session.preset; },
+    },
+    sessions: { get: (id) => sessions.get(id) },
+    sessionQuery: {
+      async readSession(id) {
+        assert.equal(id, 'cold-review');
+        return {
+          session: { agentPreset: 'minimal' },
+          inheritedEventCount: 1,
+          events: [{ type: 'agent-preset/selected', data: { agentPreset: 'standard' } }],
+        };
+      },
+    },
+    subagents: {
+      async startActivation(spec) {
+        calls.push(spec);
+        const childId = spec.childId || 'child-' + calls.length;
+        sessions.set(childId, { preset: spec.agentPreset });
+        return { childId, result: Promise.resolve({ output: [{ type: 'text', text: 'OK' }], stopReason: 'completed' }), dispose() {} };
+      },
+    },
+  };
+  const node = { id: 'work', kind: 'agent', label: 'Work', keepSession: true, preset: 'plan-recognition' };
+  const sid = 'custom-preset-test';
+  const run = (target, edges = []) => spawnNode(scope, { nodes: [node, target], edges }, target, {}, {}, undefined, sid);
+
+  const first = await run(node);
+  assert.equal(calls[0].agentPreset, 'plan-recognition');
+  assert.equal((await run(node)).childId, first.childId);
+  assert.equal(calls[1].childId, first.childId);
+  const edge = { from: node.id, to: 'review', type: 'session-ref' };
+  const review = { id: 'review', kind: 'agent', label: 'Review', preset: node.preset };
+  assert.equal((await run(review, [edge])).sessionContinued, true);
+  assert.equal((await run({ ...review, preset: 'standard', fallbackModel: 'alternate' }, [edge])).reason, 'preset-mismatch');
+  assert.equal((await run({ ...node, preset: 'standard', memoryChildId: first.childId })).reason, 'preset-mismatch');
+  assert.equal((await run({ ...node, preset: 'broken' })).reason, 'preset-unavailable');
+  assert.equal((await run({ ...node, preset: 'missing' })).reason, 'preset-unavailable');
+  assert.equal(calls.length, 3);
+
+  const changed = await run({ ...node, preset: 'standard' });
+  assert.notEqual(changed.childId, first.childId);
+  assert.equal(calls[3].childId, undefined);
+  assert.equal(calls[3].agentPreset, 'standard');
+  const resumed = await run({ ...node, preset: 'minimal', memoryChildId: 'cold-review' });
+  assert.equal(resumed.childId, 'cold-review');
+});
+
+test('retryFailed invalidates a changed preset and its cached downstream outputs', async () => {
+  const calls = [];
+  const scope = {
+    agentPresets: { async resolve(id) { return { id }; } },
+    subagents: {
+      async startActivation(spec) {
+        calls.push(spec);
+        return { childId: 'cache-' + calls.length, result: Promise.resolve({ output: [{ type: 'text', text: 'OK' }], stopReason: 'completed' }), dispose() {} };
+      },
+    },
+  };
+  const exec = { agent: { id: 'preset-cache-test' } };
+  const workflow = (preset) => ({
+    task: 't',
+    nodes: [
+      { id: 'source', kind: 'agent', label: 'Source', preset },
+      { id: 'review', kind: 'agent', label: 'Review', preset: 'standard' },
+    ],
+    edges: [{ from: 'lead', to: 'source' }, { from: 'source', to: 'review' }],
+  });
+  await executePlan(scope, workflow('standard'), {}, exec);
+  await executePlan(scope, workflow('plan-recognition'), { retryFailed: true }, exec);
+  assert.deepEqual(calls.map((spec) => spec.agentPreset), ['standard', 'standard', 'plan-recognition', 'standard']);
+});
 
 test('withoutEntry strips the entry Lead', () => {
   const nodes = [

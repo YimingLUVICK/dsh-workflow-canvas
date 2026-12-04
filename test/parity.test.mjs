@@ -7,13 +7,29 @@ import {
   normalizeRefs,
   normalizeMaxIterations,
   normalizeCanvas,
+  applyPatch,
   withoutEntry,
 } from '../lib/graph.js';
 import { safeSessionFileBase } from '../lib/telemetry.js';
-import { BUILTIN_TEMPLATES } from '../lib/presets.js';
+import { BUILTIN_TEMPLATES, presetToPlanAndCanvas } from '../lib/presets.js';
 import { loadClientTestExports } from './helpers.mjs';
 
 const client = loadClientTestExports();
+
+test('custom Agent Preset IDs survive canvas generation, patching, saved presets and client serialization', () => {
+  const edges = [{ from: 'lead', to: 'work' }, { from: 'work', to: 'review' }];
+  const canvas = normalizeCanvas({
+    task: 't',
+    nodes: [{ id: 'work', preset: 'plan-recognition' }, { id: 'review', kind: 'lead', role: 'review' }],
+    edges,
+  });
+  assert.equal(canvas.nodes.find((n) => n.id === 'work').preset, 'plan-recognition');
+  assert.equal(client.buildPlan(canvas.nodes, edges).plan.nodes[0].preset, 'plan-recognition');
+  const patched = applyPatch({ task: 't', nodes: canvas.nodes, edges }, { nodes: [{ id: 'work', preset: 'review-tools' }] });
+  assert.equal(patched.plan.nodes.find((n) => n.id === 'work').preset, 'review-tools');
+  const saved = presetToPlanAndCanvas({ nodes: canvas.nodes, edges });
+  assert.equal(saved.plan.nodes.find((n) => n.id === 'work').preset, 'plan-recognition');
+});
 
 test('client/backend classification and projected plans agree across DAGs, node orders and controlled loops', () => {
   const ids = ['lead', 'stage', 'worker', 'gate'];

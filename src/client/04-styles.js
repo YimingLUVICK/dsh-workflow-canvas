@@ -10,6 +10,7 @@
       base: 'var(--dsw-alias-bg-base, transparent)',
       hover: 'var(--dsw-alias-interactive-bg-hover, rgba(128,128,128,0.18))',
       accent: 'var(--dsw-alias-brand-primary, #2f81f7)',
+      warn: 'var(--dsw-alias-label-warning, #b27618)',
     };
 
     const S = {

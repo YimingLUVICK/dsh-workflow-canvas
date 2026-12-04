@@ -29,7 +29,7 @@ Visual DAG of DSH subagents, condition judges, and main-chat Lead gates.
 
 ## Node fields & links
 
-- **Fields**: `id` (stable, unique), `kind` (`lead|agent|condition`), `label`, `role` (always fill — describe outcome & exact file ownership), `refs`, `branches`, `multiMatch`, `provider`/`model`, `reasoning`, `preset` (`standard`: all tools; `minimal`: read-only thinking — narrows within main chat permission ceiling), `keepSession`, `fallbackModel`/`fallbackProvider`.
+- **Fields**: `id` (stable, unique), `kind` (`lead|agent|condition`), `label`, `role` (desired outcome and file ownership), `refs`, `branches`, `multiMatch`, `provider`/`model`, `reasoning`, `preset` (registered Harness Agent Preset ID), `keepSession`, `fallbackModel`/`fallbackProvider`. Use the card's selected ID or a known installed ID such as `standard` or `minimal`. Condition nodes use `minimal`. Session links and pinned memories require the same preset as the receiving card.
 - **Links** (determined by source output; non-entry nodes have one universal input):
   - `prompt` (grey): plain-text upstream output.
   - `structured` (blue): JSON object (`outputSchema` injected automatically on upstream).

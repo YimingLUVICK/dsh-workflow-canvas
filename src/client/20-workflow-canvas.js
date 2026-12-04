@@ -91,6 +91,8 @@
       const [models, setModels] = useState(() => cachedModels);
       const [modelsLoading, setModelsLoading] = useState(() => cachedModels.length === 0);
       const [openModelFor, setOpenModelFor] = useState(null);
+      const [capabilityCatalog, setCapabilityCatalog] = useState({ rows: [], status: 'loading', error: '' });
+      const [capabilityRefresh, setCapabilityRefresh] = useState(0);
       const [enabled, setEnabled] = useState(() => Boolean(initial && initial.enabled));
       const [direction, setDirection] = useState(initialDir);
       const directionRef = useRef(direction);
@@ -435,11 +437,33 @@
       }, [sessionId]);
 
       useEffect(() => {
+        let alive = true;
+        const load = async () => {
+          setCapabilityCatalog((current) => ({ ...current, status: 'loading', error: '' }));
+          try {
+            let remote;
+            try { remote = hostCtx?.get?.('remote.agentPresets') || hostCtx?.remote?.agentPresets; } catch (_e) { /* Older host. */ }
+            if (typeof remote?.list !== 'function') {
+              if (alive) setCapabilityCatalog({ rows: [{ id: 'standard' }, { id: 'minimal' }], status: 'ready', error: '' });
+              return;
+            }
+            const result = await remote.list();
+            if (!result?.ok) throw new Error(result?.error?.message || 'Agent Preset directory unavailable');
+            if (alive) setCapabilityCatalog({ rows: result.value.presets, status: 'ready', error: '' });
+          } catch (error) {
+            if (alive) setCapabilityCatalog((current) => ({ ...current, status: 'error', error: error.message }));
+          }
+        };
+        load();
+        return () => { alive = false; };
+      }, [sessionId, capabilityRefresh]);
+
+      useEffect(() => {
         if (!openModelFor) return undefined;
         let alive = true;
         // Refresh catalog on dropdown open when we do not hold a live `modelDirectories`
         // subscription (older hosts or sessions that hydrated after initial mount).
-        if (!liveModelDirRef.current) {
+        if (!openModelFor.startsWith('p:') && !liveModelDirRef.current) {
           let syncedFromDir = false;
           try {
             const mdSvc = hostCtx && typeof hostCtx.get === 'function' ? hostCtx.get('modelDirectories') : null;
@@ -517,7 +541,7 @@
             && curNodes.some((n) => n && n.id === waitingLeadId && n.kind === 'lead'),
           );
           const line = '/canvas-sync ' + encodeURIComponent(JSON.stringify(wireObj));
-          const hasStandardAgent = nextEnabled && curNodes.some((n) => n && n.kind !== 'lead' && n.kind !== 'condition' && (n.preset || 'standard') !== 'minimal');
+          const hasStandardAgent = nextEnabled && curNodes.some((n) => n && n.kind !== 'lead' && n.kind !== 'condition' && (n.preset || 'standard') === 'standard');
           return face.command(line).then((ack) => {
             if (ack && ack.ok) {
               lastSync.current = sig;
@@ -562,8 +586,11 @@
         if (btn.disabled) { flash(btn.title); return; }
         const face = sessionFace(sessionId);
         const canPrompt = Boolean(face && typeof face.prompt === 'function');
-        const canConvSend = Boolean(hostCtx && hostCtx.conversation && typeof hostCtx.conversation.send === 'function');
-        if (!canPrompt && !canConvSend) { flash(t('runSendUnavailable')); return; }
+        let conversation;
+        if (!canPrompt) {
+          try { conversation = hostCtx?.get?.('conversation') || hostCtx?.conversation; } catch (_e) { /* Optional legacy service. */ }
+          if (typeof conversation?.send !== 'function') { flash(t('runSendUnavailable')); return; }
+        }
         runTriggeringRef.current = true;
         setRunTriggering(true);
         let succeeded = false;
@@ -585,7 +612,7 @@
               throw new Error((res.error && res.error.message) || 'prompt failed');
             }
           } else {
-            await hostCtx.conversation.send(promptText);
+            await conversation.send(promptText);
           }
           succeeded = true;
           flash(t('runStarted'));
@@ -608,7 +635,7 @@
        * Unified Stop action for both in-flight executions (#11) and paused Lead gates (#13),
        * using DSH 0.2.2 verified APIs:
        *   - `face.command('/canvas-stop')` (executes concurrently even while running; triggers
-       *     backend `subagents.interrupt` + `drainDescendants([agent])` + `agent.cancel` + clears waitingLead)
+       *     backend `subagents.interrupt` + `agent.cancel` + clears waitingLead)
        *   - `remote.subagents.interruptByUser(childId)` for every live subagent
        *   - `face.cancel()` / `remote.session.cancel({ sessionId })` for the root session turn
        */
@@ -3313,15 +3340,62 @@
         return ['', ...(ids.length ? ids : REASONING_FALLBACK)];
       };
 
-      const scopeToggle = (node) => {
-        const wide = (node.preset || 'standard') !== 'minimal';
-        return h('button', {
-          style: wide ? S.toggleSwitchOn : S.toggleSwitch,
-          type: 'button',
-          title: t('tipPreset'),
-          onMouseDown: (e) => e.stopPropagation(),
-          onClick: () => updateNode(node.id, { preset: wide ? 'minimal' : 'standard' }),
-        }, wide ? t('scopeStandard') : t('scopeMinimal'));
+      const capabilityControl = (node) => {
+        const key = 'p:' + node.id;
+        const isOpen = openModelFor === key;
+        const id = node.preset || 'standard';
+        const { rows, status, error } = capabilityCatalog;
+        const picked = rows.find((row) => row.id === id);
+        const unavailable = Boolean(picked?.broken || (status === 'ready' && !picked));
+        const labelOf = (row) => row.name
+          || (row.id === 'standard' ? t('scopeStandard') : row.id === 'minimal' ? t('scopeMinimal') : row.id);
+        const label = unavailable ? t('capabilityUnavailable') : labelOf(picked || { id });
+        const refresh = () => setCapabilityRefresh((value) => value + 1);
+        const rowStyle = {
+          ...S.menuRow, display: 'block', width: '100%', textAlign: 'left',
+          border: 0, background: 'transparent',
+        };
+        return h('div', { ref: isOpen ? dropdownRef : undefined, style: { position: 'relative', flex: '1 1 auto', minWidth: 0 } },
+          h('button', {
+            style: unavailable ? { ...S.selectBtn, color: C.warn } : S.selectBtn,
+            type: 'button',
+            title: [id, picked?.broken || picked?.description].filter(Boolean).join(' · '),
+            'aria-label': t('scope') + ' · ' + label,
+            'aria-expanded': isOpen,
+            onMouseDown: (e) => e.stopPropagation(),
+            onClick: () => {
+              setOpenModelFor(isOpen ? null : key);
+              if (!isOpen) refresh();
+            },
+          }, h('span', { style: S.selectText }, label), h('span', { style: S.caret }, '▾')),
+          isOpen && h('div', { style: S.menu, onMouseDown: (e) => e.stopPropagation() },
+            status === 'loading' && h('div', { style: S.presetEmpty, role: 'status' }, t('capabilityLoading')),
+            status === 'error' && h('button', { type: 'button', style: rowStyle, title: error, onClick: refresh }, t('capabilityRetry')),
+            status === 'ready' && !rows.length && h('div', { style: S.presetEmpty }, t('capabilityEmpty')),
+            rows.map((row) => h('button', {
+              key: row.id,
+              type: 'button',
+              disabled: Boolean(row.broken),
+              title: [row.id, row.broken || row.description].filter(Boolean).join(' · '),
+              'aria-pressed': row.id === id,
+              style: {
+                ...rowStyle,
+                background: row.id === id ? C.hover : 'transparent',
+                color: row.broken ? C.dim : row.id === id ? C.accent : C.text,
+                cursor: row.broken ? 'default' : 'pointer',
+              },
+              onClick: () => {
+                if (row.id !== id) {
+                  pushSnapshot();
+                  updateNode(node.id, { preset: row.id });
+                }
+                setOpenModelFor(null);
+              },
+            }, (row.id === id ? '✓ ' : '') + labelOf(row), row.broken && h('span', {
+              style: { display: 'block', whiteSpace: 'normal', overflowWrap: 'anywhere' },
+            }, row.broken))),
+          ),
+        );
       };
       const fallbackControl = (node) => {
         const key = 'f:' + node.id;
@@ -5596,6 +5670,7 @@
                 || roleEditFor === node.id
                 || openModelFor === node.id
                 || openModelFor === ('r:' + node.id)
+                || openModelFor === ('p:' + node.id)
                 || openModelFor === ('f:' + node.id)
                 || openModelFor === ('m:' + node.id)
                 || (typeof roleEditFor === 'string' && roleEditFor.includes(':' + node.id + ':'));
@@ -6073,7 +6148,7 @@
                       ),
                       h('div', { style: S.fieldScope },
                         h('span', { style: lang === 'en' ? S.fieldLabelEn : S.fieldLabel }, t('scope')),
-                        scopeToggle(node),
+                        capabilityControl(node),
                       ),
                       h('div', { style: S.fieldFallback },
                         h('span', { style: lang === 'en' ? S.fieldLabelEn : S.fieldLabel }, t('fallbackModel')),

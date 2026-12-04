@@ -138,13 +138,14 @@ test('abortSessionRun & cancel:true cleanly end waitingLead pause (#13) and inst
     abortSessionRun(scopePause, sidPause);
 
     // Part B (#11): Active subagent that never resolves on its own -> abortSessionRun aborts signal,
-    // invokes DSH native subagents.interrupt(childId, { kind: 'user' }), drainDescendants([rootAgent]),
+    // invokes DSH native subagents.interrupt(childId, { kind: 'user' }),
     // rootAgent.cancel({ kind: 'user' }, { keepInbox: true }), and unblocks executePlan immediately!
     const sidRun = 's-stop-running-' + Date.now();
     const interruptedChildren = [];
     let drainedAgents = null;
     let rootCancelArgs = null;
     let observedSignalAborted = false;
+    let canFinish = false;
     let startedResolve;
     const started = new Promise((r) => { startedResolve = r; });
     const mockRootAgent = {
@@ -160,12 +161,13 @@ test('abortSessionRun & cancel:true cleanly end waitingLead pause (#13) and inst
         interrupt(cid, authority) { interruptedChildren.push({ cid, authority }); },
         drainDescendants(agents) { drainedAgents = agents; return Promise.resolve(); },
         startActivation(spec) {
+          assert.equal(drainedAgents, null, 'the root still admits child sessions');
           spec.signal.addEventListener('abort', () => { observedSignalAborted = true; }, { once: true });
           startedResolve();
           return Promise.resolve({
             childId: 'kid-slow',
             // Deliberately never resolves to prove abortPromise unblocks executePlan immediately
-            result: new Promise(() => {}),
+            result: canFinish ? Promise.resolve({ output: [{ type: 'text', text: 'Finished' }], stopReason: 'completed' }) : new Promise(() => {}),
             dispose: () => Promise.resolve(),
           });
         },
@@ -185,11 +187,14 @@ test('abortSessionRun & cancel:true cleanly end waitingLead pause (#13) and inst
     assert.ok(abortedOut.error.includes('已取消'));
     assert.equal(observedSignalAborted, true, 'runSignal aborts in-flight subagent spec.signal');
     assert.deepEqual(interruptedChildren, [{ cid: 'kid-slow', authority: { kind: 'user' } }], 'calls DSH subagents.interrupt with user authority');
-    assert.deepEqual(drainedAgents, [mockRootAgent], 'calls DSH subagents.drainDescendants on root agent');
+    assert.equal(drainedAgents, null, 'Stop leaves root admission open');
     assert.deepEqual(rootCancelArgs, { cause: { kind: 'user' }, options: { keepInbox: true } }, 'calls rootAgent.cancel with verified signature');
     const stoppedRunFile = JSON.parse(readFileSync(join(dir, '.dsh', 'canvas', sidRun + '.run.json'), 'utf8'));
     assert.equal(stoppedRunFile.status, 'halted');
     assert.equal(stoppedRunFile.waitingLead, null);
+    canFinish = true;
+    const rerun = await executePlan(scopeRun, slowPlan, {}, { agent: mockRootAgent });
+    assert.ok(!rerun.error);
 
     // Part C: `/canvas-stop` command is registered by apply(ctx) and succeeds
     const commands = new Map();
